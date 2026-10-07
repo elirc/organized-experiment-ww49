@@ -16,6 +16,10 @@ Open `http://localhost:3000`. The README gives the default Next.js dev-server pr
 3. No database migration or seed command is required; demo users, products, coupons, orders, refunds, and audit logs are seeded in `createDemoStore` (`src/lib/demo/store.ts` lines 66-260).
 4. Run `npm run dev` for the app, `npm run lint` for linting, `npm run typecheck` for TypeScript, and `npm run test` for Node tests (`package.json` lines 6-13).
 
+**Correction:** "`node_modules` exists in this workspace" is not true for a fresh clone of this repo; `node_modules` is git-ignored (`.gitignore`) and not present. Of the four scripts, only `npm run test` should work without `npm install`: by reading, it needs nothing but Node 22 and `scripts/alias-loader.mjs`, and the four test files import no packages. `dev`, `lint`, and `typecheck` all need installed packages (`typecheck` calls `node node_modules/typescript/bin/tsc`).
+
+**Acceptance check for this section:** after setup, `npm test` should report four passing tests and no failures; signing in as `owen@market.dev` / `demo-ops` shows two orders, `ORD-1001` and `ORD-1002`.
+
 ## Top-Level Orientation
 
 - `src/app`: Next.js App Router pages and API route handlers. Examples: dashboard page (`src/app/page.tsx` lines 24-78), login page (`src/app/login/page.tsx` lines 17-31), and `/api/orders` route (`src/app/api/orders/route.ts` lines 17-38).
@@ -84,7 +88,7 @@ export async function POST(request: Request) {
 
 ## React Component Anatomy 1: Simple Badge
 
-Actual code from `src/components/ui/Badge.tsx` lines 12-45:
+Actual code from `src/components/ui/Badge.tsx` lines 12-45 (**Note:** the snippet is shortened. The real `palette` has 14 keys, one per order and refund status plus `true`/`false`, at lines 12-27; `UNFULFILLED` is not one of them and uses the fallback style):
 
 ```tsx
 const palette: Record<string, string> = {

@@ -83,3 +83,70 @@
 **What to look for:** The ownership assertion on order list results.
 **What to trace:** Calls `src/services/orderService.ts` after resetting `src/lib/demo/store.ts`.
 **What a junior would likely miss:** Isolation bugs often show up first in list endpoints, not detail endpoints.
+
+**Correction to Step 4:** `authorize.ts` is also called by `src/services/couponService.ts` (`assertCanManageCoupons()` at `:13` and `:37`), not only by the order, fulfillment, and refund services.
+
+## Reading Rungs With Expected Answers
+Work through these after the 14 steps. Each one names the file to open, a question, and the answer you should reach. Answers were checked against the code by reading; nothing was executed.
+
+### Rung 1 - `src/lib/demo/store.ts`
+- Q: What is `ORD-1001`'s total, and how is it built?
+- A: 18,880 cents = 20,800 subtotal - 3,120 LAUNCH15 discount + 1,200 shipping (`:182-185`).
+- Q: Why does `getStore()` use `globalThis` instead of a module variable?
+- A: So the same store survives module re-evaluation in one process, such as hot reload (`:262-272`). It does not survive a restart.
+
+### Rung 2 - `src/lib/auth/permissions.ts`
+- Q: Which role can cancel orders but not move fulfillment?
+- A: OPERATIONS (`:30`).
+- Q: Which actions does SUPPORT have, and who can log in as SUPPORT?
+- A: `orders:create`, `orders:read:all`, `refunds:request` (`:31`). Nobody: no seeded user has that role (`src/lib/demo/store.ts:67-110`).
+
+### Rung 3 - `src/lib/auth/authorize.ts`
+- Q: Can SUPPORT request a refund on Blair's order?
+- A: Yes. The ownership check at `:40-42` only applies to CUSTOMER.
+- Q: What does `assertCanViewRefund()` add for FINANCE today?
+- A: Nothing that can fail, because FINANCE has `orders:read:all` (`:75-77`).
+
+### Rung 4 - `src/lib/validation/common.ts`
+- Q: Does `expectString(" ab ", "x", { minLength: 3 })` pass?
+- A: No. The value is trimmed to `"ab"` before the length check (`:41-45`).
+- Q: Does `expectInteger(2.5, ...)` pass? `expectInteger("2", ...)`?
+- A: Neither. Both fail `Number.isInteger` or the `typeof` check (`:67-69`).
+
+### Rung 5 - `src/services/orderService.ts`
+- Q: What total does a keyboard + mouse order with LAUNCH15 get through the API?
+- A: 17,680: shipping is free because the 20,800 subtotal is at least 20,000 (`:115`). Compare with the seed in Rung 1.
+- Q: Which fulfillment states can `cancelOrder()` cancel from?
+- A: Every state except SHIPPED and DELIVERED, including PACKED and CANCELED (`:169-171`).
+
+### Rung 6 - `src/services/couponService.ts`
+- Q: Which check runs first: usage limit or minimum subtotal?
+- A: Active, then usage limit, then minimum, then product scope (`:67-87`).
+- Q: DOCK50 on a cart of one dock and one keyboard: what discount?
+- A: 5,000. The dock is present, the subtotal 28,800 is over the 10,000 minimum, and FIXED 5,000 is under the subtotal (`:79-93`).
+
+### Rung 7 - `src/services/fulfillmentService.ts`
+- Q: Can a SHIPPED order be canceled through this service?
+- A: No. `SHIPPED: ["DELIVERED"]` (`:22`).
+- Q: Why is the `default` branch in `mapOrderStatus()` never hit?
+- A: The only status it would handle is UNFULFILLED, and no transition leads to UNFULFILLED (`:18-25`, `:39-40`).
+
+### Rung 8 - `src/services/refundService.ts`
+- Q: Where is the refundable balance checked?
+- A: In `requestRefund()` (`:64-66`, 400) and `executeRefund()` (`:141-143`, 409). Not in `approveRefund()`.
+- Q: In what order are the order and the refund written during execution?
+- A: Order first (`:160`), then refund (`:161`), then audit (`:163-169`).
+
+### Rung 9 - `src/lib/http/api.ts`
+- Q: What status does a `TypeError` thrown by a bug produce?
+- A: 500 with `INTERNAL_SERVER_ERROR`; the original message is not returned (`:46-57`).
+
+### Rung 10 - `src/hooks/useApiMutation.ts`
+- Q: What does the user see when the server returns 409?
+- A: The `error.message` from the envelope, stored in `error` state (`:41-50`, `:59-60`).
+- Q: What happens if the response is not JSON at all?
+- A: `response.json()` throws, the catch block stores the parse error's message (`:41`, `:59-60`).
+
+### Rung 11 - Put it together
+- Q: Alex opens `/orders/order_1002`. What happens, step by step?
+- A: `getOptionalActor()` returns Alex (`src/app/orders/[orderId]/page.tsx:29`); `orderService.getOrder()` loads the order and `assertCanReadOrder()` throws `AuthorizationError` (`src/services/orderService.ts:82-90`); the page has no handler and there is no `error.tsx`, so Next.js shows its error screen (F12). No order data is rendered.

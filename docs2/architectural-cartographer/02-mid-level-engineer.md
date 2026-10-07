@@ -72,6 +72,12 @@ The mental model is an order-packing station: the form table can hold drafts, bu
 
 All route success and error responses are shaped by `ok` and `handleRouteError` (`src/lib/http/api.ts` lines 16-58).
 
+Details for this map, read from the cited lines (nothing was run; `docs/learning/testing-rationale.md` lists scenarios to confirm them):
+- `GET /api/coupons` is the only handler with no `requireActor()`; it answers `200` with all coupons to anonymous callers (`src/app/api/coupons/route.ts` lines 17-24).
+- Every route that reads a body answers `500 INTERNAL_SERVER_ERROR` when the body is not valid JSON, because `SyntaxError` is not an `AppError` (`src/lib/http/api.ts` lines 46-57). Without a session the same request gets `401` first.
+- Cancel, approve, and execute ignore the request body entirely.
+- Full status-code table per route: `docs/architecture/auth-and-permissions.md`, section "Route-By-Route Gate Table".
+
 ## Component Interaction Map
 
 `Home` renders `AppShell`, metric cards, `OrderList`, `RefundQueue`, `CreateOrderForm`, and `CouponPanel` (`src/app/page.tsx` lines 36-76). `AppShell` renders actor identity and `SignOutButton` (`src/components/layout/AppShell.tsx` lines 16-52). `OrderList` links to order detail pages (`src/components/orders/OrderList.tsx` lines 19-47). `OrderDetailPage` loads one order and renders `OrderActionPanel` (`src/app/orders/[orderId]/page.tsx` lines 35-105). `OrderActionPanel` owns cancel, fulfillment, and refund-request controls (`src/components/orders/OrderActionPanel.tsx` lines 21-161).
@@ -84,6 +90,7 @@ All route success and error responses are shaped by `ok` and `handleRouteError` 
 4. Route: the refund route requires an actor, awaits `orderId`, parses input, and calls `refundService.requestRefund` (`src/app/api/orders/[orderId]/refunds/route.ts` lines 17-33).
 5. Validation: amount must be an integer from 1 to 1,000,000 and reason must be 8-240 characters (`src/lib/validation/refundSchemas.ts` lines 14-25).
 6. Authorization and business rules: service loads the order, checks request permission, checks payment captured, and checks refundable balance (`src/services/refundService.ts` lines 52-67).
+   Note: the order is loaded before the permission check, so an unknown order id returns `404` even for a role that may not request refunds (line 57 before line 58). The payment check cannot fail today, because `createOrder()` always sets `paymentCaptured: true` (`src/services/orderService.ts` line 137).
 7. Persistence: service creates a `REQUESTED` refund and records audit (`src/services/refundService.ts` lines 68-89).
 8. Response: route returns `{ refund }` with HTTP 201 (`src/app/api/orders/[orderId]/refunds/route.ts` line 29).
 9. UI update: the hook refreshes the server route, causing `OrderDetailPage` to reload refunds (`src/hooks/useApiMutation.ts` lines 52-58 and `src/app/orders/[orderId]/page.tsx` lines 35-39).
@@ -120,6 +127,8 @@ Strong review comment: "This is not only a UI change. The permission matrix, ser
 8. Which file would you edit first to add a new role action?
 
 ### How To Self-Grade
+
+Expected answer for question 3 (from reading `refundService.ts` lines 127-172): executing seeded `refund_2001` as FINANCE moves `order_1002.refundedCents` from 0 to 7,900 and its status to `PARTIALLY_REFUNDED`; executing it a second time returns `409` and changes nothing. Without the order update, `refundableBalance()` (`src/services/refundService.ts` lines 34-36) would let the same money be refunded again.
 
 A strong answer names route, service, repository, and store responsibilities with citations. It should cite `src/lib/auth/session.ts` lines 20-39 for actor resolution, `src/services/refundService.ts` lines 145-161 for refund execution, `src/services/fulfillmentService.ts` lines 18-51 for state-machine rules, `src/lib/http/api.ts` lines 16-58 plus `src/hooks/useApiMutation.ts` lines 41-58 for response contracts, and `src/lib/auth/permissions.ts` lines 14-40 for new action design.
 

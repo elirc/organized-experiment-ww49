@@ -3,6 +3,7 @@
 ## src/lib/auth/authorize.ts
 - What it does: Centralizes resource-level authorization decisions.
 - What calls it: `src/services/orderService.ts`, `src/services/fulfillmentService.ts`, `src/services/refundService.ts`.
+  **Correction:** also `src/services/couponService.ts` (`assertCanManageCoupons()`, `:13`, `:37`).
 - What it calls: `src/lib/auth/permissions.ts`, `src/lib/errors.ts`.
 - What would break or become insecure if this file were wrong: Customers could see other customers' orders or approve refunds they should never touch.
 - What a junior engineer would likely miswrite here: Role-only checks without comparing `actor.id` to `order.customerId`.
@@ -69,3 +70,33 @@
 - What it calls: Domain types and internal seed helpers.
 - What would break or become insecure if this file were wrong: Tests would become flaky, repository writes would mutate shared references, and the learning app would behave nondeterministically.
 - What a junior engineer would likely miswrite here: Sharing mutable references between callers instead of cloning records.
+- Note: cloning uses `structuredClone()` (`src/lib/demo/store.ts:274-276`). Repositories clone on the way in and on the way out (`src/repositories/ordersRepository.ts:42-52`). One write mutates in place: `incrementUsage()` changes `coupon.usedCount` on the stored object (`src/repositories/couponsRepository.ts:30-37`). That is safe because it is inside the repository.
+
+## src/lib/auth/session.ts
+- What it does: Reads and writes the `marketplace_session` cookie and turns it into an actor.
+- What calls it: every authenticated route (`requireActor()`), the three pages (`getOptionalActor()`), and `src/app/api/session/route.ts`.
+- What it calls: `next/headers`, `src/services/authService.ts`, `src/lib/errors.ts`.
+- What would break or become insecure if this file were wrong: a default actor on a missing cookie would make every route public. Today a missing cookie returns `null` and the route returns 401 (`:20-39`).
+- What a junior engineer would likely miswrite here: Putting the user id or role in the cookie instead of an opaque token.
+
+## src/lib/http/api.ts
+- What it does: Builds the `{ ok, data }` and `{ ok, error }` envelopes and maps `AppError.status` to the HTTP status.
+- What calls it: all nine route files under `src/app/api`.
+- What it calls: `next/server`, `src/lib/errors.ts`.
+- What would break or become insecure if this file were wrong: `useApiMutation` reads `payload.ok` and `payload.error.message` (`src/hooks/useApiMutation.ts:41-50`); a changed envelope breaks every form.
+- What a junior engineer would likely miswrite here: Returning `error.message` for unknown errors, which can leak internals. This file returns a fixed message instead (`:46-57`). Its gap is that JSON `SyntaxError`s also land in that 500 branch (F1).
+
+## src/lib/auth/permissions.ts
+- What it does: The role-to-action matrix and `hasAction()`.
+- What calls it: only `src/lib/auth/authorize.ts`.
+- What it calls: the `Role` type.
+- What would break or become insecure if this file were wrong: one extra string in a role's array grants that role a whole workflow. `ADMIN: [...actions]` (`:29`) means every new action is granted to ADMIN automatically.
+- What a junior engineer would likely miswrite here: Adding an action to `actions` without a helper in `authorize.ts` and a call in a service; the action then exists but is never enforced. Today all nine are enforced (see [auth-and-permissions.md](../architecture/auth-and-permissions.md#role-x-action-matrix-exact)).
+
+## Change Impact Quick Table
+| If you change | Re-check | Because |
+| --- | --- | --- |
+| `orderStatuses` or `fulfillmentStatuses` | `allowedTransitions`, `mapOrderStatus()`, `Badge` palette, `OrderActionPanel` buttons | `Record<FulfillmentStatus, ...>` forces a key, but the UI and order mapping do not (`src/services/fulfillmentService.ts:18-42`, `src/components/ui/Badge.tsx:12-27`) |
+| `rolePermissions` | UI role checks in `page.tsx`, `CouponPanel`, `OrderActionPanel`, `RefundQueue` | the UI repeats role names instead of calling `hasAction()` |
+| Seed data in `store.ts` | the four tests | `data-isolation.test.ts` expects exactly `["ORD-1001"]`; `auth-permissions.test.ts` uses `refund_2001` |
+| `toSafeOrder()` | order list and detail pages | they render `customerName` and `customerEmail` |

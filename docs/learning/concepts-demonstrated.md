@@ -64,3 +64,34 @@ Risk if wrong: The UI starts pretending it is the source of truth for permission
 Where to look: `src/lib/auth/authorize.ts` and `src/repositories/*.ts` - these are the files that would absorb a future `tenantId`.
 Also see: `docs/architecture/auth-and-permissions.md` for the concrete migration notes.
 Risk if wrong: Adding tenants later would require rewriting every service and repository call.
+
+## Where Each Concept Is Incomplete
+The concepts above are real. This table lists the places where the code shows the concept only partly, so you can learn from the gap as well. Finding numbers refer to [the architecture README](../architecture/README.md#verified-findings).
+
+| Concept | Gap | Evidence | Finding |
+| --- | --- | --- | --- |
+| Validation boundary | Invalid JSON is not treated as invalid input; it becomes a 500 | `src/lib/http/api.ts:46-57` | F1 |
+| Auth/session flow | One route skips it | `src/app/api/coupons/route.ts:17-24` | F2 |
+| Status and state transitions | Cancellation bypasses the state table; two writers share `Order.status` | `src/services/orderService.ts:169-178`, `src/services/fulfillmentService.ts:65-70` | F3, F5 |
+| Coupon pricing | Product scope is checked but not used in the math | `src/services/couponService.ts:79-93` | F8 |
+| Refund control split | Split by role, not by person; approval skips the balance check | `src/services/refundService.ts:92-125` | F6, F9 |
+| Audit logging | Write-only; failed attempts and logouts are not recorded | `src/repositories/auditLogRepository.ts:22-24` | F15 |
+| Repository pattern | `update()` does not handle a missing record | `src/repositories/ordersRepository.ts:47-51` | F14 |
+| Transactions (implicit) | Multi-write steps rely on synchronous code instead of a transaction | `src/services/refundService.ts:160-161` | F10 |
+
+## Concepts Present But Not Listed Above
+### Snapshotting
+Where to look: `src/services/orderService.ts:43-58` copies `sku`, `name`, and `unitPriceCents` into each `OrderItem`, and `:123-130` copies the coupon terms into `couponSnapshot`.
+Risk if wrong: Editing a product price would silently change old order totals.
+
+### Integer money
+Where to look: `src/lib/money.ts:14-20` and `src/services/couponService.ts:90-93`, where the percent discount uses `Math.floor` on integer cents.
+Risk if wrong: Floating-point totals drift by fractions of a cent and refunds stop matching.
+
+### Typed errors as an HTTP contract
+Where to look: `src/lib/errors.ts:12-59` gives each class a status and code; services throw them and never import anything from Next.js.
+Risk if wrong: Services would need to know about HTTP, and the same rule would return different codes on different routes.
+
+### Server components reading services directly
+Where to look: `src/app/page.tsx:25-32` and `src/app/orders/[orderId]/page.tsx:29-38`. Reads go page -> service, not page -> fetch -> API route.
+Risk if wrong: Two read paths (page and API) could apply different filters. Here both call the same service methods (`orderService.listOrders()` from `src/app/api/orders/route.ts:20` and from `src/services/dashboardService.ts:21`).

@@ -113,3 +113,29 @@
   `src/tests/data-isolation.test.ts` - verify the customer isolation regression is explicitly covered.
 - One thing a junior reviewer would approve without questioning that a stronger reviewer would flag:
   A polished UI that still hides, rather than solves, server-side rule mistakes.
+
+## Repository History Note
+**Correction:** the slices above describe how the work *could* be split into PRs. The git history does not contain them. The repo has one commit, "Import ww49 from Organized Desktop" (`git log`), which added every file at once. Treat the slices as a review plan, not as history.
+
+## What A Reviewer Would Have Caught, Slice By Slice
+These are the verified findings from [the architecture README](../architecture/README.md#verified-findings), placed in the slice where a careful reviewer would have seen them.
+
+| Slice | What to flag | Evidence | Finding |
+| --- | --- | --- | --- |
+| 1 - Domain and skeleton | Seed has no SUPPORT user, so one role can never be tried | `src/lib/demo/store.ts:67-110` | F13 |
+| 1 - Domain and skeleton | `update()` writes index `-1` on a missing id | `src/repositories/ordersRepository.ts:47-51` | F14 |
+| 1 - Domain and skeleton | `Order.status` is written by fulfillment, cancel, and refund code | `src/domain/models.ts:118-138` | F5 |
+| 2 - Request boundary | `request.json()` failures fall into the 500 branch | `src/lib/http/api.ts:46-57` | F1 |
+| 3 - Orders and coupons | `GET /api/coupons` has no `requireActor()` | `src/app/api/coupons/route.ts:17-24` | F2 |
+| 3 - Orders and coupons | Cancel allows PACKED and already-canceled orders and keeps the coupon use | `src/services/orderService.ts:161-191` | F3, F4, F7 |
+| 3 - Orders and coupons | Restricted coupons discount the full subtotal | `src/services/couponService.ts:79-93` | F8 |
+| 4 - Fulfillment and refunds | Approval does not re-check the balance; no reject path | `src/services/refundService.ts:92-125` | F6 |
+| 4 - Fulfillment and refunds | No requester/approver/executor comparison | `src/services/refundService.ts:92-172` | F9 |
+| 5 - UI, tests, docs | Order page has no error boundary for 403/404 | `src/app/orders/[orderId]/page.tsx:37` | F12 |
+| 5 - UI, tests, docs | Revenue metric counts canceled orders | `src/services/dashboardService.ts:36` | F11 |
+| 5 - UI, tests, docs | Tests cover only negative cases and one transition | `src/tests/*.test.ts` | see [testing-rationale.md](testing-rationale.md#what-each-test-proves-and-what-it-does-not) |
+
+## Stage 7 - Verification pass (documentation only)
+- Built: corrections and additions across `docs/` and `docs2/`. No code was run or changed; every finding is traced to file and line.
+- Decisions: change no source code; document each problem with file and line evidence and a fix sketch.
+- Why: the docs described the intended design well, but several claims (approval re-checks the balance, cancel follows the state table, every protected route calls `requireActor()`) did not match the code.
